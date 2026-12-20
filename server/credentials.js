@@ -10,8 +10,10 @@ export async function exchange(env, token, fetchImpl) {
   if (typeof token !== "string" || !/^[\w-]{10,256}$/.test(token)) fail("invalid_github_token");
   let response;
   try {
+    // "manual", not "error": Workers reject redirect:"error" before 2026-12-22 unless fetch_redirect_error is set.
+    // A redirect comes back as a non-ok response and is rejected below without being followed.
     response = await fetchImpl(`https://api.github.com/applications/${encodeURIComponent(env.GITHUB_CLIENT_ID)}/token`, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
       headers: { authorization: `Basic ${btoa(`${env.GITHUB_CLIENT_ID}:${env.GITHUB_CLIENT_SECRET}`)}`,
         "content-type": "application/json", accept: "application/vnd.github+json", "user-agent": "mashu-cli-auth" },
       body: JSON.stringify({ access_token: token }),
