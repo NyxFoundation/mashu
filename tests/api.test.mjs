@@ -4,6 +4,7 @@ import { fixture } from "./helpers.mjs";
 import { packCandidate } from "../shared/archive.js";
 import { PROGRAM } from "../shared/contract.js";
 import { rateLimit } from "../server/store.js";
+import { exchange } from "../server/credentials.js";
 
 const payload = async () => ({ metadata: { note: "基準を再現", model: "human", harness: "manual" },
   artifact: (await packCandidate(Buffer.from("candidate"))).toString("base64") });
@@ -82,4 +83,17 @@ test("should enforce durable rate limits and only promote a lower score", async 
   assert.equal((await f.request(`/api/submissions/${submission.id}`)).status, 200);
   assert.equal((await f.request("/api/submissions", await payload(), f.credential, { "idempotency-key": "paused-attempt-0001" })).status, 503);
   assert.equal((await f.request("/api/auth/revoke", {}, f.credential)).status, 200);
+});
+
+test("should exchange GitHub tokens on runtimes without redirect:error and never follow redirects", async (t) => {
+  const f = await fixture(); t.after(f.close);
+  const workersLike = (respond) => async (url, options) => {
+    if (options.redirect === "error") throw new TypeError("redirect error mode is not supported");
+    assert.equal(options.redirect, "manual");
+    return respond();
+  };
+  const ok = await exchange(f.env, "mock-github-access-token", workersLike(() => Response.json({ user: { id: 7, login: "someone" }, scopes: [] })));
+  assert.equal(ok.login, "someone");
+  const redirected = workersLike(() => new Response(null, { status: 302, headers: { location: "https://evil.example/" } }));
+  await assert.rejects(exchange(f.env, "mock-github-access-token", redirected), { message: /github_token_rejected/ });
 });
